@@ -82,7 +82,11 @@ def read_archive(period: str, name: str, archive_dir: Path | None) -> bytes:
 def read_candles(archive: bytes, start: date, end: date) -> Iterator[tuple[datetime, float]]:
     start_ts = int(datetime.combine(start, time.min, UTC).timestamp())
     end_ts = int(datetime.combine(end, time.min, UTC).timestamp())
-    previous_ts = start_ts - 1
+    # Buffer one archive so late rows and duplicates can be resolved before COPY.
+    # None marks a timestamp for which the source contains conflicting returns.
+    returns: dict[int, float | None] = {}
+    issue_count = 0
+    first_issue = ""
     with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
         files = [name for name in zipped.namelist() if name.endswith(".csv")]
         if len(files) != 1:
@@ -97,18 +101,31 @@ def read_candles(archive: bytes, start: date, end: date) -> Iterator[tuple[datet
                     ts, remainder = divmod(raw_ts, unit)
                     if not start_ts <= ts < end_ts:
                         continue
-                    if remainder or ts % 300 or ts <= previous_ts:
-                        raise ValueError("Ungültiger oder unsortierter Kerzenbeginn")
+                    if remainder or ts % 300:
+                        raise ValueError(f"Zeitstempel {raw_ts} liegt außerhalb des 5-Minuten-Rasters")
                     opening, closing = float(row[1]), float(row[4])
                     if not all(math.isfinite(price) and price > 0 for price in (opening, closing)):
                         raise ValueError("Ungültiger Eröffnungs- oder Schlusskurs")
                     return_pct = (closing / opening - 1) * 100
                     if not math.isfinite(return_pct) or return_pct <= -100:
                         raise ValueError("Ungültige Rendite")
+                    if ts in returns and returns[ts] != return_pct:
+                        returns[ts] = None
+                        raise ValueError(f"Widersprüchliche Renditen für Zeitstempel {raw_ts}")
+                    returns[ts] = return_pct
                 except (IndexError, ValueError) as error:
-                    raise ValueError(f"Ungültige Kerze in {files[0]}, Zeile {line}") from error
-                previous_ts = ts
-                yield datetime.fromtimestamp(ts, UTC), return_pct
+                    if issue_count == 0:
+                        first_issue = f"Zeile {line}: {error}"
+                    issue_count += 1
+
+    if issue_count:
+        print(
+            f"{files[0]}: {issue_count} auffällige Zeile(n). Erste Meldung: {first_issue}.",
+            file=sys.stderr,
+        )
+    for ts, return_pct in sorted(returns.items()):
+        if return_pct is not None:
+            yield datetime.fromtimestamp(ts, UTC), return_pct
 
 
 def historical_candles(
@@ -186,7 +203,10 @@ def main() -> int:
     print(f"{count:,} Kerzen gelesen. {changed:,} Sequenzen angelegt oder aktualisiert.")
     expected = (end - start).days * CANDLES_PER_DAY
     if count < expected:
-        print(f"Im Archiv fehlen {expected - count:,} Kerzen im gewählten Zeitraum.", file=sys.stderr)
+        print(
+            f"Für {expected - count:,} der {expected:,} Zeitfenster fehlt eine verwertbare Kerze.",
+            file=sys.stderr,
+        )
     return 0
 
 

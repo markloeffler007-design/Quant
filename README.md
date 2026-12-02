@@ -31,6 +31,8 @@ python import_prices.py --start 2024-12-31 --end 2025-01-03
 
 Für Downloads muss `data.binance.vision` erreichbar sein. Alternativ kann `--archive-dir /pfad/zu/archiven` einen lokalen Ordner mit den Originaldateien `BTCUSDT-5m-YYYY-MM.zip` bzw. `BTCUSDT-5m-YYYY-MM-DD.zip` und ihren gleichnamigen `.zip.CHECKSUM`-Dateien verwenden.
 
+Der Import sortiert die Kerzen jedes Archivs nach ihrem Startzeitpunkt und übernimmt doppelte Renditen für denselben Zeitpunkt nur einmal. Fehlerhafte Zeilen überspringt er. Bei widersprüchlichen Renditen für einen Zeitpunkt lässt er diesen Zeitpunkt aus. Pro betroffenem Archiv meldet er die Anzahl auffälliger Zeilen sowie die erste Zeilennummer und Ursache. Zeitliche Lücken bleiben erhalten.
+
 Die Rendite jeder Kerze beträgt `(Schlusskurs / Eröffnungskurs − 1) × 100`. `btc_candles` speichert diese Rendite unter dem UTC-Zeitstempel der Kerzeneröffnung. Für jeden lückenlosen Block von 60 Kerzen speichert `btc_sequences` den Startzeitstempel als Primärschlüssel, die ersten 40 Renditen als `embedding` und die nächsten 20 als `next_returns`. Der nächste Block beginnt eine Kerze später. Wiederholte Importe erzeugen keine Duplikate. Bei benachbarten Zeiträumen entstehen auch Sequenzen über die Importgrenze hinweg.
 
 ## Ähnliche Sequenzen suchen
