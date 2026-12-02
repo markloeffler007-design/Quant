@@ -1,0 +1,21 @@
+services:
+  db:
+    build: ./db
+    environment:
+      POSTGRES_DB: quant
+      POSTGRES_USER: quant
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quant}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - quant_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -c 'SELECT sequence_start FROM btc_sequences LIMIT 0'
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  quant_data:
