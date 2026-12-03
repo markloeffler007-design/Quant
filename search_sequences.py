@@ -7,6 +7,7 @@ import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import psycopg
 from matplotlib.cm import ScalarMappable
@@ -64,8 +65,8 @@ def find_matches(
 def draw_matches(
     query: list[float],
     matches: list[tuple[datetime, float, list[float], list[float]]],
-    output: Path,
-) -> None:
+    output: Path | None,
+) -> Path:
     figure = Figure(figsize=(12, 6), layout="constrained")
     chart = figure.subplots()
     color_map = LinearSegmentedColormap.from_list("distance", ["#06733e", "#e2a53e", "#68091e"])
@@ -95,23 +96,42 @@ def draw_matches(
     if distances.vmin != distances.vmax:
         colorbar = figure.colorbar(ScalarMappable(norm=distances, cmap=color_map), ax=chart, pad=0.02)
         colorbar.set_label("Euklidische Distanz zur Eingabe")
-    figure.savefig(output, dpi=160)
+    if output is not None and output.suffix.lower() != ".png":
+        figure.savefig(output, dpi=160)
+        return output
+
+    # Finish encoding the PNG before replacing an existing file. For a new
+    # viewer window, keep the unique file in the system's temporary directory.
+    png = NamedTemporaryFile(prefix="quant-", suffix=".png", delete=False,
+                             dir=output.parent if output is not None else None)
+    path = Path(png.name)
+    try:
+        with png:
+            figure.savefig(png, format="png", dpi=160)
+        return path if output is None else path.replace(output)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def search_and_plot(
-    database_url: str, returns: list[float], output: Path, latest_match_start: datetime | None = None,
-) -> None:
+    database_url: str, returns: list[float], output: Path | None, latest_match_start: datetime | None = None,
+) -> Path:
     matches = find_matches(database_url, returns, latest_match_start)
     if not matches:
         raise ValueError("Keine passenden historischen Sequenzen vorhanden. Mehr Historie mit import_prices.py importieren.")
-    if not output.suffix:
-        output = output.with_suffix(".png")
-    draw_matches(returns, matches, output)
-
     print("Rang  Sequenzbeginn (UTC)          Distanz")
     for rank, (sequence_start, distance, _, _) in enumerate(matches, start=1):
         print(f"{rank:>4}  {sequence_start.astimezone(UTC).isoformat()}  {distance:10.6f}")
-    print(f"Diagramm gespeichert in {output}")
+    if output is not None and not output.suffix:
+        output = output.with_suffix(".png")
+    try:
+        saved = draw_matches(returns, matches, output)
+    except OSError as error:
+        target = output.absolute() if output is not None else "temporärer Ordner"
+        raise OSError(f"Diagramm konnte nicht gespeichert werden ({target}): {error}") from error
+    print(f"Diagramm gespeichert in {saved.absolute()}")
+    return saved
 
 
 def main() -> int:

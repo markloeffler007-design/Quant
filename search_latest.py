@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+import webbrowser
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
@@ -74,7 +75,8 @@ def main() -> int:
         "--source", choices=["binance", "db"], default="binance",
         help="Quelle der Eingabekerzen (Standard: binance)",
     )
-    parser.add_argument("--output", type=Path, default=Path("matches.png"), help="Dateiname des Diagramms")
+    parser.add_argument("--output", type=Path, help="Dateiname des Diagramms (Standard ohne --open: matches.png)")
+    parser.add_argument("--open", action="store_true", help="Diagramm öffnen, ohne --output als neue temporäre PNG")
     args = parser.parse_args()
     database_url = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
 
@@ -88,10 +90,22 @@ def main() -> int:
         print("Kerzenrenditen (%): " + ", ".join(f"{value:+.4f}" for value in returns))
         # All 60 candles of a historical match must be complete before the input begins.
         latest_match_start = start - (PATTERN_LENGTH + FOLLOWUP_LENGTH) * CANDLE_DURATION
-        search_and_plot(database_url, returns, args.output, latest_match_start)
+        output = args.output
+        if output is None and not args.open:
+            output = Path("matches.png")
+        saved = search_and_plot(database_url, returns, output, latest_match_start)
     except (OSError, ValueError, psycopg.Error) as error:
         print(f"Suche fehlgeschlagen: {error}", file=sys.stderr)
         return 1
+    if args.open:
+        try:
+            if sys.platform == "win32":
+                os.startfile(saved.resolve())
+            elif not webbrowser.open(saved.resolve().as_uri()):
+                raise OSError("Kein Bildbetrachter verfügbar")
+        except (OSError, webbrowser.Error) as error:
+            print(f"Bitte öffne das gespeicherte Diagramm manuell ({saved.absolute()}): {error}", file=sys.stderr)
+            return 1
     return 0
 
 

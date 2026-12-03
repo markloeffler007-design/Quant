@@ -47,6 +47,8 @@ Das Skript holt die letzten 40 abgeschlossenen 5-Minuten-Kerzen für BTC/USDT vo
 
 Mit `python search_latest.py --source db` stammen die Eingaberenditen aus den jüngsten 40 abgeschlossenen Kerzen der lokalen Datenbank. Beide Varianten benötigen eine laufende Datenbank mit importierter Historie und verwenden dieselbe `DATABASE_URL` wie der Import. Mit `--output` kannst du den Dateinamen wählen.
 
+Mit `python search_latest.py --open` öffnet sich die Auswertung direkt. Jeder Lauf erzeugt dafür eine eigene PNG-Datei im temporären Ordner. Ein vorheriges Diagramm kann geöffnet bleiben. Wenn du zusätzlich `--output` angibst, speichert und öffnet das Skript die angegebene Datei.
+
 ### Mit eigenen Renditen
 
 Übergib 40 Werte in Prozent, mit Dezimalpunkt und Komma als Trennzeichen. `0.12` steht für einen Anstieg um 0,12 %.
