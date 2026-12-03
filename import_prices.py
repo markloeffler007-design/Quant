@@ -79,6 +79,15 @@ def read_archive(period: str, name: str, archive_dir: Path | None) -> bytes:
     return archive
 
 
+def candle_return_pct(opening: float, closing: float) -> float:
+    if not all(math.isfinite(price) and price > 0 for price in (opening, closing)):
+        raise ValueError("Ungültiger Eröffnungs- oder Schlusskurs")
+    return_pct = (closing / opening - 1) * 100
+    if not math.isfinite(return_pct) or return_pct <= -100:
+        raise ValueError("Ungültige Rendite")
+    return return_pct
+
+
 def read_candles(archive: bytes, start: date, end: date) -> Iterator[tuple[datetime, float]]:
     start_ts = int(datetime.combine(start, time.min, UTC).timestamp())
     end_ts = int(datetime.combine(end, time.min, UTC).timestamp())
@@ -103,12 +112,7 @@ def read_candles(archive: bytes, start: date, end: date) -> Iterator[tuple[datet
                         continue
                     if remainder or ts % 300:
                         raise ValueError(f"Zeitstempel {raw_ts} liegt außerhalb des 5-Minuten-Rasters")
-                    opening, closing = float(row[1]), float(row[4])
-                    if not all(math.isfinite(price) and price > 0 for price in (opening, closing)):
-                        raise ValueError("Ungültiger Eröffnungs- oder Schlusskurs")
-                    return_pct = (closing / opening - 1) * 100
-                    if not math.isfinite(return_pct) or return_pct <= -100:
-                        raise ValueError("Ungültige Rendite")
+                    return_pct = candle_return_pct(float(row[1]), float(row[4]))
                     if ts in returns and returns[ts] != return_pct:
                         returns[ts] = None
                         raise ValueError(f"Widersprüchliche Renditen für Zeitstempel {raw_ts}")

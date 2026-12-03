@@ -37,6 +37,18 @@ Die Rendite jeder Kerze beträgt `(Schlusskurs / Eröffnungskurs − 1) × 100`.
 
 ## Ähnliche Sequenzen suchen
 
+### Automatisch mit den letzten 40 Kerzen
+
+```powershell
+python .\search_latest.py
+```
+
+Das Skript holt die letzten 40 abgeschlossenen 5-Minuten-Kerzen für BTC/USDT von der öffentlichen Binance-Spot-API (`data-api.binance.vision`), berechnet die prozentuale Veränderung jeder Kerze und sucht damit in der importierten Historie. Die Konsole zeigt den Eingabezeitraum in UTC und die Rangliste. Das Diagramm liegt anschließend in `matches.png`. Für die Suche kommen nur Treffer infrage, deren 20 Folgekerzen bei Beginn der Eingabe bereits abgeschlossen waren.
+
+Mit `python search_latest.py --source db` stammen die Eingaberenditen aus den jüngsten 40 abgeschlossenen Kerzen der lokalen Datenbank. Beide Varianten benötigen eine laufende Datenbank mit importierter Historie und verwenden dieselbe `DATABASE_URL` wie der Import. Mit `--output` kannst du den Dateinamen wählen.
+
+### Mit eigenen Renditen
+
 Übergib 40 Werte in Prozent, mit Dezimalpunkt und Komma als Trennzeichen. `0.12` steht für einen Anstieg um 0,12 %.
 
 ```bash

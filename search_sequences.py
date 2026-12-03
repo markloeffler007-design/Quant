@@ -45,7 +45,7 @@ def parse_returns(raw: str) -> list[float]:
 
 
 def find_matches(
-    database_url: str, returns: list[float]
+    database_url: str, returns: list[float], latest_match_start: datetime | None = None,
 ) -> list[tuple[datetime, float, list[float], list[float]]]:
     with psycopg.connect(database_url) as connection:
         return connection.execute(
@@ -53,10 +53,11 @@ def find_matches(
             SELECT sequence_start, embedding <-> %s::vector(40) AS distance,
                    embedding::real[], next_returns::real[]
             FROM btc_sequences
+            WHERE sequence_start <= COALESCE(%s::timestamptz, 'infinity'::timestamptz)
             ORDER BY distance, sequence_start
             LIMIT 50
             """,
-            (json.dumps(returns),),
+            (json.dumps(returns), latest_match_start),
         ).fetchall()
 
 
@@ -97,27 +98,32 @@ def draw_matches(
     figure.savefig(output, dpi=160)
 
 
+def search_and_plot(
+    database_url: str, returns: list[float], output: Path, latest_match_start: datetime | None = None,
+) -> None:
+    matches = find_matches(database_url, returns, latest_match_start)
+    if not matches:
+        raise ValueError("Keine passenden historischen Sequenzen vorhanden. Mehr Historie mit import_prices.py importieren.")
+    if not output.suffix:
+        output = output.with_suffix(".png")
+    draw_matches(returns, matches, output)
+
+    print("Rang  Sequenzbeginn (UTC)          Distanz")
+    for rank, (sequence_start, distance, _, _) in enumerate(matches, start=1):
+        print(f"{rank:>4}  {sequence_start.astimezone(UTC).isoformat()}  {distance:10.6f}")
+    print(f"Diagramm gespeichert in {output}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Ähnliche BTC/USDT-Sequenzen finden und zeichnen.")
     parser.add_argument("--returns", type=parse_returns, required=True, help="40 kommagetrennte Renditen in Prozent")
     parser.add_argument("--output", type=Path, default=Path("matches.png"), help="Dateiname des Diagramms")
     args = parser.parse_args()
-    if not args.output.suffix:
-        args.output = args.output.with_suffix(".png")
-
     try:
-        matches = find_matches(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL), args.returns)
-        if not matches:
-            raise ValueError("Keine Sequenzen vorhanden. Zuerst import_prices.py ausführen.")
-        draw_matches(args.returns, matches, args.output)
+        search_and_plot(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL), args.returns, args.output)
     except (OSError, ValueError, psycopg.Error) as error:
         print(f"Suche fehlgeschlagen: {error}", file=sys.stderr)
         return 1
-
-    print("Rang  Sequenzbeginn (UTC)          Distanz")
-    for rank, (sequence_start, distance, _, _) in enumerate(matches, start=1):
-        print(f"{rank:>4}  {sequence_start.astimezone(UTC).isoformat()}  {distance:10.6f}")
-    print(f"Diagramm gespeichert in {args.output}")
     return 0
 
 
