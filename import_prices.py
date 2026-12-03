@@ -5,7 +5,6 @@ import csv
 import hashlib
 import io
 import math
-import os
 import re
 import sys
 import zipfile
@@ -18,9 +17,10 @@ from urllib.request import urlopen
 
 import psycopg
 
+from settings import get_database_url
+
 
 ARCHIVE_ROOT = "https://data.binance.vision/data/spot"
-DEFAULT_DATABASE_URL = "postgresql://quant:quant@127.0.0.1:5432/quant"
 CANDLES_PER_DAY = 24 * 60 // 5
 
 # Take 59 candles of context on each side so consecutive imports also create
@@ -197,7 +197,7 @@ def main() -> int:
 
     try:
         count, changed = import_candles(
-            os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL),
+            get_database_url(),
             historical_candles(start, end, today, args.archive_dir),
         )
     except (OSError, ValueError, zipfile.BadZipFile, psycopg.Error) as error:

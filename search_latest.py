@@ -11,8 +11,10 @@ from urllib.parse import urlencode
 
 import psycopg
 
+from settings import get_database_url
+
 from import_prices import candle_return_pct, read_file
-from search_sequences import DEFAULT_DATABASE_URL, FOLLOWUP_LENGTH, PATTERN_LENGTH, search_and_plot
+from search_sequences import FOLLOWUP_LENGTH, PATTERN_LENGTH, search_and_plot
 
 
 API_ROOT = "https://data-api.binance.vision/api/v3"
@@ -78,7 +80,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, help="Dateiname des Diagramms (Standard ohne --open: matches.png)")
     parser.add_argument("--open", action="store_true", help="Diagramm öffnen, ohne --output als neue temporäre PNG")
     args = parser.parse_args()
-    database_url = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+    database_url = get_database_url()
 
     try:
         if args.source == "db":

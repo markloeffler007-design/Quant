@@ -3,7 +3,6 @@
 import argparse
 import json
 import math
-import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,8 +13,9 @@ from matplotlib.cm import ScalarMappable
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.figure import Figure
 
+from settings import get_database_url
 
-DEFAULT_DATABASE_URL = "postgresql://quant:quant@127.0.0.1:5432/quant"
+
 PATTERN_LENGTH = 40
 FOLLOWUP_LENGTH = 20
 # pgvector accumulates squared differences in single precision.
@@ -140,7 +140,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=Path("matches.png"), help="Dateiname des Diagramms")
     args = parser.parse_args()
     try:
-        search_and_plot(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL), args.returns, args.output)
+        search_and_plot(get_database_url(), args.returns, args.output)
     except (OSError, ValueError, psycopg.Error) as error:
         print(f"Suche fehlgeschlagen: {error}", file=sys.stderr)
         return 1

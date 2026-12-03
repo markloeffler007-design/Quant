@@ -13,7 +13,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-PostgreSQL mit pgvector läuft lokal auf `127.0.0.1:5432`. Die Standardverbindung der Skripte ist `postgresql://quant:quant@127.0.0.1:5432/quant`. Für einen anderen Port oder ein anderes Passwort setze beim ersten Start `POSTGRES_PORT` bzw. `POSTGRES_PASSWORD` und übergib den Skripten die passende Verbindungs-URL über `DATABASE_URL`.
+Die mitgelieferte `.env` setzt den lokalen PostgreSQL-Port auf `15432`. Docker Compose und die Python-Skripte lesen diese Datei automatisch. Datenbank, Benutzer und lokales Standardpasswort heißen `quant`. Umgebungsvariablen haben Vorrang. Mit `DATABASE_URL` kannst du für die Python-Skripte eine vollständige alternative Verbindung angeben.
 
 `docker compose down` stoppt die Datenbank. Das Volume mit den importierten Kerzen bleibt erhalten. Das SQL-Schema wird beim ersten Start mit leerem Volume initialisiert.
 
