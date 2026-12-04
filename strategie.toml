@@ -1,0 +1,32 @@
+# Im VS-Code-Editor anpassen und start.py mit ▶ ausführen.
+[run]
+mode = "suche"              # suche, backtest, daten
+source = "binance"          # binance (live) oder db (Stand des Imports)
+length = 40                 # 12, 24 oder 40 abgeschlossene BTC-Kerzen
+model = "blocks"            # equal, blocks, hour, eth, market, nn
+output_dir = "Diagramme"
+open_result = true
+start_docker = true
+
+[rules]
+fee_bps = 10.0              # Beispielkosten je Seite, 1 Basispunkt = 0,01 %
+spread_bps = 2.0            # voller Spread für Kauf + Verkauf
+slippage_bps = 2.0          # je Seite
+min_edge_pct = 0.05         # zusätzlicher Einstiegspuffer in Prozentpunkten
+min_neighbours = 20
+history_days = 0            # 0 nutzt die gesamte bis dahin bekannte Historie
+train_queries = 48
+calibration_queries = 24
+step_bars = 289             # Stichprobe alle 24 h 5 min; 1 prüft jede Kerze
+
+[backtest]
+folds = 3
+test_queries = 96           # je Abschnitt
+models = ["blocks", "hour", "eth", "market", "nn"]
+
+[data]
+auto_enrich = true          # Fehlende OHLCV-/ETH-Historie für erweiterte Modelle laden
+start = "2017-08-17"
+end = ""                    # exklusiv; leer = bis einschließlich vorgestern UTC
+archive_dir = ""            # optional: lokaler Ordner mit Binance-ZIPs und Prüfsummen
+bootstrap_days = 400        # nur bei leerer BTC-Datenbank

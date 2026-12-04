@@ -22,34 +22,40 @@ CANDLE_MS = 300_000
 CANDLE_DURATION = timedelta(milliseconds=CANDLE_MS)
 
 
-def latest_from_binance() -> tuple[datetime, list[float]]:
+def current_binance_slot() -> int:
     clock = json.loads(read_file(f"{API_ROOT}/time", archive_dir=None))
     if not isinstance(clock, dict) or type(clock.get("serverTime")) is not int:
         raise ValueError("Binance hat keine gültige Serverzeit geliefert.")
+    return clock["serverTime"] // CANDLE_MS
 
-    # Freeze the window at the exchange's last five-minute boundary before fetching prices.
-    end_ms = clock["serverTime"] - clock["serverTime"] % CANDLE_MS
-    start_ms = end_ms - PATTERN_LENGTH * CANDLE_MS
+
+def closed_klines(symbol: str, start: int, end: int) -> list:
     params = urlencode({
-        "symbol": "BTCUSDT", "interval": "5m", "limit": PATTERN_LENGTH,
-        "startTime": start_ms, "endTime": end_ms - 1,
+        "symbol": symbol, "interval": "5m", "limit": end - start,
+        "startTime": start * CANDLE_MS, "endTime": end * CANDLE_MS - 1,
     })
     rows = json.loads(read_file(f"{API_ROOT}/klines?{params}", archive_dir=None))
-    if not isinstance(rows, list) or len(rows) != PATTERN_LENGTH:
-        raise ValueError(f"Binance hat für das aktuelle Zeitfenster keine {PATTERN_LENGTH} Kerzen geliefert.")
-
-    returns = []
+    if not isinstance(rows, list) or len(rows) != end - start:
+        raise ValueError(f"{symbol}: Binance hat für das aktuelle Zeitfenster unvollständige Daten geliefert.")
     for index, row in enumerate(rows):
-        open_ms = start_ms + index * CANDLE_MS
+        open_ms = (start + index) * CANDLE_MS
         if not isinstance(row, list) or len(row) < 7:
             raise ValueError(f"Unvollständige Binance-Kerze an Position {index + 1}.")
         if row[0] != open_ms or row[6] != open_ms + CANDLE_MS - 1:
             raise ValueError("Die Binance-Kerzen bilden kein lückenloses, abgeschlossenes 5-Minuten-Fenster.")
+    return rows
+
+
+def latest_from_binance() -> tuple[datetime, list[float]]:
+    end = current_binance_slot()
+    start = end - PATTERN_LENGTH
+    returns = []
+    for index, row in enumerate(closed_klines("BTCUSDT", start, end)):
         try:
             returns.append(candle_return_pct(float(row[1]), float(row[4])))
         except (ValueError, TypeError) as error:
             raise ValueError(f"Ungültige Kurse in Binance-Kerze {index + 1}.") from error
-    return datetime.fromtimestamp(start_ms // 1000, UTC), returns
+    return datetime.fromtimestamp(start * (CANDLE_MS // 1000), UTC), returns
 
 
 def latest_from_db(database_url: str) -> tuple[datetime, list[float]]:

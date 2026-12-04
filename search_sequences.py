@@ -66,24 +66,26 @@ def draw_matches(
     query: list[float],
     matches: list[tuple[datetime, float, list[float], list[float]]],
     output: Path | None,
+    distance_label: str = "Euklidische Distanz zur Eingabe",
 ) -> Path:
     figure = Figure(figsize=(12, 6), layout="constrained")
     chart = figure.subplots()
     color_map = LinearSegmentedColormap.from_list("distance", ["#06733e", "#e2a53e", "#68091e"])
     distances = Normalize(vmin=matches[0][1], vmax=matches[-1][1])
-    total_length = PATTERN_LENGTH + FOLLOWUP_LENGTH
+    pattern_length = len(query)
+    total_length = pattern_length + FOLLOWUP_LENGTH
 
-    chart.axvspan(PATTERN_LENGTH, total_length, color="#eef2f5", zorder=0, label="20 Folgekerzen")
+    chart.axvspan(pattern_length, total_length, color="#eef2f5", zorder=0, label="20 Folgekerzen")
     for _, distance, pattern, followup in reversed(matches):
         chart.plot(
             range(total_length + 1), cumulative_returns(pattern + followup),
             color=color_map(distances(distance)), linewidth=1.1, alpha=0.85,
         )
     chart.plot(
-        range(PATTERN_LENGTH + 1), cumulative_returns(query),
+        range(pattern_length + 1), cumulative_returns(query),
         color="#14233c", linestyle="--", linewidth=2, label="Eingabe",
     )
-    chart.axvline(PATTERN_LENGTH, color="#687585", linewidth=1)
+    chart.axvline(pattern_length, color="#687585", linewidth=1)
     chart.set(
         title=f"BTC/USDT · {len(matches)} historische Treffer",
         xlabel="Anzahl Kerzen seit Sequenzbeginn (je 5 Minuten)",
@@ -95,7 +97,7 @@ def draw_matches(
 
     if distances.vmin != distances.vmax:
         colorbar = figure.colorbar(ScalarMappable(norm=distances, cmap=color_map), ax=chart, pad=0.02)
-        colorbar.set_label("Euklidische Distanz zur Eingabe")
+        colorbar.set_label(distance_label)
     if output is not None and output.suffix.lower() != ".png":
         figure.savefig(output, dpi=160)
         return output

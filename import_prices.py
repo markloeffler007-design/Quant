@@ -68,8 +68,8 @@ def read_file(url: str, archive_dir: Path | None) -> bytes:
     raise AssertionError("Unreachable download retry state")
 
 
-def read_archive(period: str, name: str, archive_dir: Path | None) -> bytes:
-    url = f"{ARCHIVE_ROOT}/{period}/klines/BTCUSDT/5m/BTCUSDT-5m-{name}.zip"
+def read_archive(period: str, name: str, archive_dir: Path | None, symbol: str = "BTCUSDT") -> bytes:
+    url = f"{ARCHIVE_ROOT}/{period}/klines/{symbol}/5m/{symbol}-5m-{name}.zip"
     checksum = read_file(f"{url}.CHECKSUM", archive_dir).split(maxsplit=1)
     if not checksum or not re.fullmatch(rb"[0-9a-fA-F]{64}", checksum[0]):
         raise ValueError(f"Ungültige SHA-256-Prüfsumme für {url}")
@@ -88,6 +88,28 @@ def candle_return_pct(opening: float, closing: float) -> float:
     return return_pct
 
 
+def archive_rows(archive: bytes):
+    with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+        files = [name for name in zipped.namelist() if name.endswith(".csv")]
+        if len(files) != 1:
+            raise ValueError("Das Archiv muss genau eine Kerzen-CSV enthalten.")
+        with zipped.open(files[0]) as csv_file:
+            rows = csv.reader(io.TextIOWrapper(csv_file, encoding="utf-8-sig", newline=""))
+            for line, row in enumerate(rows, start=1):
+                yield files[0], line, row
+
+
+def candle_timestamp(raw: str, start_ts: int, end_ts: int) -> int | None:
+    raw_ts = int(raw)
+    unit = 1_000_000 if raw_ts >= 100_000_000_000_000 else 1_000
+    ts, remainder = divmod(raw_ts, unit)
+    if not start_ts <= ts < end_ts:
+        return None
+    if remainder or ts % 300:
+        raise ValueError(f"Zeitstempel {raw_ts} liegt außerhalb des 5-Minuten-Rasters")
+    return ts
+
+
 def read_candles(archive: bytes, start: date, end: date) -> Iterator[tuple[datetime, float]]:
     start_ts = int(datetime.combine(start, time.min, UTC).timestamp())
     end_ts = int(datetime.combine(end, time.min, UTC).timestamp())
@@ -96,35 +118,24 @@ def read_candles(archive: bytes, start: date, end: date) -> Iterator[tuple[datet
     returns: dict[int, float | None] = {}
     issue_count = 0
     first_issue = ""
-    with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-        files = [name for name in zipped.namelist() if name.endswith(".csv")]
-        if len(files) != 1:
-            raise ValueError("Das Archiv muss genau eine Kerzen-CSV enthalten.")
-        with zipped.open(files[0]) as csv_file:
-            rows = csv.reader(io.TextIOWrapper(csv_file, encoding="utf-8-sig", newline=""))
-            for line, row in enumerate(rows, start=1):
-                try:
-                    raw_ts = int(row[0])
-                    # Binance Spot uses microseconds since 2025, milliseconds before that.
-                    unit = 1_000_000 if raw_ts >= 100_000_000_000_000 else 1_000
-                    ts, remainder = divmod(raw_ts, unit)
-                    if not start_ts <= ts < end_ts:
-                        continue
-                    if remainder or ts % 300:
-                        raise ValueError(f"Zeitstempel {raw_ts} liegt außerhalb des 5-Minuten-Rasters")
-                    return_pct = candle_return_pct(float(row[1]), float(row[4]))
-                    if ts in returns and returns[ts] != return_pct:
-                        returns[ts] = None
-                        raise ValueError(f"Widersprüchliche Renditen für Zeitstempel {raw_ts}")
-                    returns[ts] = return_pct
-                except (IndexError, ValueError) as error:
-                    if issue_count == 0:
-                        first_issue = f"Zeile {line}: {error}"
-                    issue_count += 1
+    for filename, line, row in archive_rows(archive):
+        try:
+            ts = candle_timestamp(row[0], start_ts, end_ts)
+            if ts is None:
+                continue
+            return_pct = candle_return_pct(float(row[1]), float(row[4]))
+            if ts in returns and returns[ts] != return_pct:
+                returns[ts] = None
+                raise ValueError(f"Widersprüchliche Renditen für Zeitstempel {row[0]}")
+            returns[ts] = return_pct
+        except (IndexError, ValueError) as error:
+            if issue_count == 0:
+                first_issue = f"Zeile {line}: {error}"
+            issue_count += 1
 
     if issue_count:
         print(
-            f"{files[0]}: {issue_count} auffällige Zeile(n). Erste Meldung: {first_issue}.",
+            f"{filename}: {issue_count} auffällige Zeile(n). Erste Meldung: {first_issue}.",
             file=sys.stderr,
         )
     for ts, return_pct in sorted(returns.items()):
@@ -132,9 +143,9 @@ def read_candles(archive: bytes, start: date, end: date) -> Iterator[tuple[datet
             yield datetime.fromtimestamp(ts, UTC), return_pct
 
 
-def historical_candles(
-    start: date, end: date, today: date, archive_dir: Path | None
-) -> Iterator[tuple[datetime, float]]:
+def archive_segments(
+    start: date, end: date, today: date, archive_dir: Path | None, symbol: str = "BTCUSDT"
+) -> Iterator[tuple[bytes, date, date]]:
     current = start
     while current < end:
         next_month = (current.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -142,20 +153,27 @@ def historical_candles(
         archive = None
         if next_month <= today:
             try:
-                archive = read_archive("monthly", current.strftime("%Y-%m"), archive_dir)
+                archive = read_archive("monthly", current.strftime("%Y-%m"), archive_dir, symbol)
             except FileNotFoundError:
                 # The monthly bundle may not yet be published.
                 pass
         if archive is not None:
-            yield from read_candles(archive, current, segment_end)
+            yield archive, current, segment_end
             current = segment_end
             continue
 
         while current < segment_end:
             next_day = current + timedelta(days=1)
-            daily = read_archive("daily", current.isoformat(), archive_dir)
-            yield from read_candles(daily, current, next_day)
+            daily = read_archive("daily", current.isoformat(), archive_dir, symbol)
+            yield daily, current, next_day
             current = next_day
+
+
+def historical_candles(
+    start: date, end: date, today: date, archive_dir: Path | None
+) -> Iterator[tuple[datetime, float]]:
+    for archive, begin, until in archive_segments(start, end, today, archive_dir):
+        yield from read_candles(archive, begin, until)
 
 
 def import_candles(
@@ -167,20 +185,24 @@ def import_candles(
             for candle in candles:
                 copy.write_row(candle)
 
-        cursor.execute("SELECT min(open_time), max(open_time), count(*) FROM staged_candles")
-        first, last, count = cursor.fetchone()
-        if not count:
-            raise ValueError("Der gewählte Zeitraum enthält keine Kerzen.")
+        return merge_candles(cursor)
 
-        cursor.execute("LOCK TABLE btc_candles IN SHARE ROW EXCLUSIVE MODE")
-        cursor.execute("""
-            INSERT INTO btc_candles (open_time, return_pct)
-            SELECT open_time, return_pct FROM staged_candles
-            ON CONFLICT (open_time) DO UPDATE SET return_pct = EXCLUDED.return_pct
-            WHERE btc_candles.return_pct IS DISTINCT FROM EXCLUDED.return_pct
-        """)
-        cursor.execute(UPSERT_SEQUENCES, {"first": first, "last": last})
-        return count, cursor.rowcount
+
+def merge_candles(cursor) -> tuple[int, int]:
+    cursor.execute("SELECT min(open_time), max(open_time), count(*) FROM staged_candles")
+    first, last, count = cursor.fetchone()
+    if not count:
+        raise ValueError("Der gewählte Zeitraum enthält keine Kerzen.")
+
+    cursor.execute("LOCK TABLE btc_candles IN SHARE ROW EXCLUSIVE MODE")
+    cursor.execute("""
+        INSERT INTO btc_candles (open_time, return_pct)
+        SELECT open_time, return_pct FROM staged_candles
+        ON CONFLICT (open_time) DO UPDATE SET return_pct = EXCLUDED.return_pct
+        WHERE btc_candles.return_pct IS DISTINCT FROM EXCLUDED.return_pct
+    """)
+    cursor.execute(UPSERT_SEQUENCES, {"first": first, "last": last})
+    return count, cursor.rowcount
 
 
 def main() -> int:

@@ -2,7 +2,45 @@
 
 Quant speichert historische BTC/USDT-Kerzen im 5-Minuten-Takt und findet zu 40 eingegebenen Renditen die ähnlichsten historischen Verläufe. Das Diagramm zeigt für jeden Treffer auch, wie sich der Kurs in den folgenden 20 Kerzen entwickelt hat.
 
-## Start
+## In VS Code mit einem Klick starten
+
+1. Öffne den Projektordner in VS Code. Wähle in der Python-Erweiterung einen Interpreter ab Python 3.11.
+2. Öffne **`start.py`** und klicke oben rechts auf **▶ Python-Datei ausführen**. Docker mit Compose muss installiert sein. Unter Windows versucht der Starter, bei Bedarf auch Docker Desktop zu starten.
+3. Der Starter verwendet die Verbindung aus `.env`, richtet fehlende Python-Pakete in der Projektumgebung ein und öffnet den Ergebnisbericht. Bei weiteren Abfragen genügt derselbe Klick.
+
+Die Voreinstellung sucht anhand der letzten 40 abgeschlossenen BTC/USDT-Kerzen von Binance. Sie nutzt die bereits importierte BTC-Historie, lernt vier Zeitgewichte und speichert Bericht und PNG pro Lauf in einem neuen Unterordner von `Diagramme`. Der Bericht zeigt die zeitlich getrennten Treffer, ihre Nettorenditen, das gewichtete Mittel, die Gewinnhäufigkeit, das untere 10-%-Quantil sowie das simulierte Signal **Long** oder **Abwarten**. Es handelt sich um eine Auswertung ohne Orderanbindung.
+
+### Einstellungen und Marktdaten
+
+Ändere die Werte in **`strategie.toml`** im Editor und starte wieder `start.py`.
+
+| Ziel | Einstellung |
+|---|---|
+| Suche anhand der jüngsten gespeicherten Kerzen | `[run] source = "db"` |
+| Kürzere Eingabe bei gleicher Haltedauer | `length = 12` oder `24` |
+| ETH, OHLCV und historische Referenzpreise ergänzen | `mode = "daten"`, Zeitraum unter `[data]` festlegen. Danach auf `"suche"` oder `"backtest"` zurückstellen. |
+| Modelle auf späteren Zeiträumen vergleichen | `mode = "backtest"` |
+| Ausgabe ändern | `output_dir` oder `open_result` unter `[run]` ändern |
+
+Der Datenmodus lädt BTC/USDT und ETH/USDT aus denselben prüfsummengesicherten Binance-Spot-Archiven. Er speichert vollständige 5-Minuten-OHLC-Kurse, Basis- und Quotierungsvolumen sowie das Taker-Kaufvolumen in USDT in der zusätzlichen Tabelle `market_bars`. BTC-Renditen und pgvector-Sequenzen werden im selben Datenbankvorgang pro Archiv aktualisiert. Zeitlücken werden erhalten. Für lokale ZIPs beider Symbole kann `archive_dir` gesetzt werden. Bei leerer BTC-Datenbank lädt der Starter zunächst den unter `bootstrap_days` eingestellten Zeitraum. Bei Suche oder Backtest mit ETH- oder Marktmerkmalen ergänzt der Starter mit `auto_enrich = true` eine vollständig fehlende BTC-OHLCV- bzw. ETH-Historie im vorhandenen BTC-Zeitraum (begrenzt durch die Datumsangaben). Bei einer mehrjährigen Historie kann dieser einmalige Import dauern. Teilweise importierte Zeiträume kannst du im Datenmodus gezielt vervollständigen. Ein bestehender BTC-Import ist sofort für `equal`, `blocks`, `hour` und `nn` nutzbar. `eth` und `market` brauchen ergänzte, zeitgleiche Marktdaten.
+
+### Distanz, Kosten und Lernverfahren
+
+- **equal** verwendet die mittlere quadratische Abweichung der 5-Minuten-Renditen mit gleichen Zeitgewichten. **blocks** lernt nichtnegative Gewichte mit Summe eins für vier gleich lange Abschnitte vom ältesten zum neuesten. Die Strategiesuche liest die PostgreSQL-Historie und prüft die Fenster mit NumPy unter der jeweils gelernten Metrik. Sie wählt bis zu 50 Treffer in Distanzreihenfolge, deren gesamte Eingabe- und Folgefenster sich gegenseitig und mit der Eingabe zeitlich nicht überschneiden.
+- **hour** ergänzt Rendite und realisierte Volatilität der letzten vollständig abgeschlossenen UTC-Stunde. **eth** ergänzt die BTC-minus-ETH-Rendite über 30 Minuten. **market** ergänzt zusätzlich Kerzenspanne, logarithmisches relatives Quote-Volumen gegenüber den vorangegangenen zwölf Kerzen und Taker-Kaufanteil. Die Kontextskalen sind in `strategy.py` explizit festgelegt. Fehlende Merkmale bleiben fehlend.
+- **nn** ist eine optionale Vergleichsvariante zu **hour**. Ein kleines Netz mit vier versteckten Einheiten leitet aus Stundentrend und -volatilität für jede einzelne Eingabekerze ein Gewicht ab. Globale Gewichte und NN lernen durch den Huber-Fehler der geschätzten gegenüber der später realisierten Abfragerendite. Im Training dienen zunächst mit Gleichgewichtung gefundene Nachbarn als Kandidaten. Bei Kalibrierung, Test und Suche wird die gesamte zulässige Historie neu gewichtet durchsucht.
+- Der angenommene Long-Trade läuft vom Open der nächsten Kerze bis zum Close der 20. Folgekerze (100 Minuten). Die Beispielkosten betragen 10 Basispunkte Gebühr und 2 Basispunkte Slippage je Seite plus 2 Basispunkte voller Spread, zusammen **0,26 %**. Passe sie unter `[rules]` an. Bei älteren Datensätzen ohne OHLC wird die Bruttorendite durch Verkettung der 20 Kerzenrenditen angenähert. Der Bericht weist diese Fälle aus. Aus tatsächlichen Open-/Close-Kursen abgeleitete Ausführungen bleiben ebenfalls Simulationen.
+- Die Prognose ist ein distanzgewichteter Mittelwert der Nettoausgänge. Die Gewichte fallen exponentiell mit der quadrierten Distanz. Ein Einstieg erfordert genügend getrennte Treffer und einen Treffer-Radius innerhalb des 90-%-Quantils früherer Kalibrierungsfälle. Die Kalibrierung vergleicht den konfigurierten Puffer mit zwei stärkeren Puffern (+0,05 und +0,15 Prozentpunkte) und Cash. Für eine Freigabe müssen mindestens drei Kalibrierungstrades und ein positives Kalibrierungsergebnis vorliegen. Ohne ausreichende Daten zeigt der Bericht **Abwarten**.
+
+### Walk-forward-Auswertung
+
+Pro Testabschnitt erfolgen Training und danach Kalibrierung an früheren Zeitpunkten. Zwischen den Stichproben verschiedener Phasen liegt Platz für 40 Eingabe- und 20 Folgekerzen. Ein Vergleichstreffer muss samt seinem Ausgang vor dem Eingabefenster bekannt sein. Während eines Testabschnitts bleiben Modell und Schwellen fest. Neu abgeschlossene Historie darf als Vergleichsfall hinzukommen. Es gibt höchstens eine offene Position pro Variante.
+
+Die Grundeinstellung testet drei aufeinanderfolgende Abschnitte mit jeweils 96 Entscheidungen im Abstand von 289 Kerzen. Das ist eine zeitlich wandernde Stichprobe von rund 289 Tagen. Mit `step_bars = 1` wird jede Kerze im gewählten Stichprobenumfang geprüft. Mit `history_days = 0` steht bei jedem Schritt die gesamte bis dahin bekannte Datenbasis zur Verfügung. Längere Stichproben erhöhen die Rechenzeit.
+
+Verglichen werden 12/24/40 Kerzen mit gleichen Gewichten, die ausgewählten Modelle und eine Long/Cash-Momentumregel mit identischer Haltedauer und Kosten. Der HTML-Bericht und die CSV-Dateien zeigen pro Abschnitt Datenabdeckung, Trades, Nettoergebnis und Drawdown anhand der 5-Minuten-Schlusskurse. Unbewertbare eröffnete Trades machen die Rendite und den Drawdown des betreffenden Abschnitts unbestimmt. Vergleiche Modelle anhand gleich gut abgedeckter Zeiträume. Die realisierten Ergebnisse stehen im Backtest-Bericht nach dem Lauf auf deiner Datenbank.
+
+## Manuelle Einrichtung
 
 Voraussetzungen sind Docker mit Compose v2 und Python ab 3.11.
 
